@@ -188,15 +188,14 @@ function renderDays(){
 }
 function slotsFor(d){
   const [y,m,dd]=d.split("-").map(Number),end=new Date(y,m-1,dd).getDay()===0?16:20,o=[];
-  for(let h=11;h<end;h++){o.push(pad(h)+":00");o.push(pad(h)+":30")}
+  for(let h=11;h<end;h++){o.push(pad(h)+":00")}
   return o;
 }
 function renderSlots(){
   time="";const w=$("slots");w.textContent="";
-  const all=slotsFor(day),need=Math.ceil(SV[si].m/30),n=new Date(),cur=pad(n.getHours())+":"+pad(n.getMinutes());
-  all.forEach((t,i)=>{
-    let ok=true;
-    for(let j=0;j<need;j++){if(!all[i+j]||taken[key(day,all[i+j])])ok=false}
+  const all=slotsFor(day),n=new Date(),cur=pad(n.getHours())+":"+pad(n.getMinutes());
+  all.forEach(t=>{
+    let ok=!taken[key(day,t)];
     if(day===TODAY&&t<=cur)ok=false;
     const b=el("div","slot"+(ok?"":" x"),t);
     if(ok)b.onclick=()=>{document.querySelectorAll(".slot").forEach(s=>s.classList.remove("on"));b.classList.add("on");time=t};
@@ -207,11 +206,11 @@ $("go").onclick=async()=>{
   const name=$("name").value.trim(),phone=$("phone").value.trim();
   if(!CONFIGURED)return msg("Falta configurar la base de datos (DB_URL y API_KEY).","err");
   if(!time||!name)return msg("Elige una hora y escribe tu nombre.","err");
-  const s=SV[si],all=slotsFor(day),i=all.indexOf(time),need=Math.ceil(s.m/30),blocks=all.slice(i,i+need);
-  if(blocks.length<need||blocks.some(t=>taken[key(day,t)]))return msg("Esa hora ya está tomada. Elige otra.","err");
+  const s=SV[si];
+  if(taken[key(day,time)])return msg("Esa hora ya está tomada. Elige otra.","err");
   const body={};
-  body["bookings/"+key(day,time)]={service:s.n,price:s.p,date:day,time,blocks:need,name,phone,createdAt:Date.now()};
-  blocks.forEach(t=>body["taken/"+key(day,t)]={date:day,time:t});
+  body["bookings/"+key(day,time)]={service:s.n,price:s.p,date:day,time,blocks:1,name,phone,createdAt:Date.now()};
+  body["taken/"+key(day,time)]={date:day,time};
   try{
     const r=await fetch(DB_URL+"/.json",{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
     if(r.ok){$("name").value="";$("phone").value="";msg(`Cita confirmada: ${name}, ${day} a las ${time} (${s.n}).`,"ok")}
@@ -262,9 +261,10 @@ function renderAdmin(){
     x.onclick=async()=>{
       if(x.dataset.c!=="1"){x.dataset.c="1";x.textContent="¿Seguro?";return}
       const t=await token();if(!t)return renderAdmin();
-      const all=slotsFor(b.date),j=all.indexOf(b.time),body={};
+      const all=slotsFor(b.date),j=all.indexOf(b.time),cnt=b.blocks||1,body={};
       body["bookings/"+key(b.date,b.time)]=null;
-      all.slice(j,j+(b.blocks||1)).forEach(h=>body["taken/"+key(b.date,h)]=null);
+      if(j>=0)all.slice(j,j+cnt).forEach(h=>body["taken/"+key(b.date,h)]=null);
+      else body["taken/"+key(b.date,b.time)]=null;
       await fetch(DB_URL+"/.json?auth="+encodeURIComponent(t),{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
       loadBookings();loadTaken();
     };
